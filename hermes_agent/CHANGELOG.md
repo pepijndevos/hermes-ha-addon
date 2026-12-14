@@ -4,6 +4,16 @@ All notable changes to the Hermes Agent Home Assistant add-on are documented her
 
 The format follows the spirit of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions match the add-on `version` in `config.yaml`.
 
+## [1.3.17] - 2026-12-14
+
+### Added
+- Opt-in `localdisks` option: a list of block-device partitions (`device(subsystem=block)`), mounted `nosuid,noexec,relatime` at `/mnt/<last part of the path>` on each start, e.g. `/dev/disk/by-label/DATA` at `/mnt/DATA`; adapted from alexbelgium's `localdisks`. Empty by default, which mounts nothing. The Supervisor grants device access only to the selected partitions and never to the system disk; a selected partition that is not attached stops the add-on from starting, one that fails to mount is logged and skipped. The add-on now requests `SYS_ADMIN` and ships an AppArmor profile: Docker's `docker-default`, with `deny mount` and `umount` replaced by mounting and unmounting under `/mnt` only, so the add-on may mount filesystems there (e.g. local disks or overlays) and nowhere else. Addresses #41.
+
+### Verification
+- `local-mounts.sh` in the `amd64-base-debian:bookworm` base image, started with `SYS_ADMIN`, the host `/dev` bound read-only (as the Supervisor does) and a device-cgroup rule for one loop-backed ext4 image: `/dev/disk/by-label/<label>` and `/dev/loopN` mounted at `/mnt/<label>` and `/mnt/loopN` as `rw,nosuid,noexec,relatime`, an executable file on it was refused, and a non-existent path was logged as an error while the script continued. Without the device-cgroup rule the mount fails with "permission denied" and is logged. With `localdisks` empty or absent nothing is mounted. The full add-on image and the Supervisor's device option handling were not tested.
+- `apparmor.txt` compiles with `apparmor_parser -Q -K` 3.0.8 (Debian bookworm) and 4.1.0 (Debian trixie). It was not loaded into a kernel: no AppArmor host or Home Assistant Supervisor test was performed.
+- `shellcheck` reports nothing for `local-mounts.sh` and no new findings for `run.sh`; `bash -n`, `config.yaml` and `translations/en.yaml` parse and `git diff --check` passed. `python3 -m unittest discover -s tests`: 292 tests, 10 skipped, 1 failure, the same as `main` on this machine (the timing-dependent parent-death check).
+
 ## [1.3.16] - 2026-12-08
 
 ### Added

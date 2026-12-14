@@ -129,6 +129,9 @@ else
     echo "precedence ::ffff:0:0/96  100" >> /etc/gai.conf
 fi
 
+# Opt-in local disks at /mnt/<name>; a disk that fails is logged, not fatal.
+bash /usr/local/lib/hermes-local-mounts.sh
+
 # HA's s6 supervises this wrapper; keep upstream Hermes in foreground mode.
 export HERMES_GATEWAY_NO_SUPERVISE=1
 
