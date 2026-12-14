@@ -1,13 +1,32 @@
+abi <abi/3.0>,
 #include <tunables/global>
 
-# Docker's docker-default profile (github.com/moby/profiles), which the add-on
-# ran under before, with one change: instead of `deny mount`, filesystems may be
-# mounted and unmounted under /mnt only (e.g. local disks or overlays).
+# Private build for the hermes-sleepwalk plugin
+# (https://github.com/pepijndevos/hermes-sleepwalk), which runs each command
+# as root in a fresh mount namespace on top of a per-command overlay.
+#
+# Docker's docker-default (github.com/moby/profiles apparmor/template.go at
+# 12c743685a394c11a40bfbe220dd6db0b9ef121b) with these changes:
+# - Mounts stay denied except the three sleepwalk needs (an explicit
+#   `deny mount` would override them, so mount is left to the implicit deny):
+#   an overlay onto overlay_mount under /mnt/sleepwalk, and a read-only bind of
+#   mirror_dir onto itself under /media/datadisk (HA's native local disk).
+#   No other filesystem types (proc, sysfs, tmpfs, ...), no bind sources or
+#   targets outside /media/datadisk, no moves and no propagation changes.
+#   Needs apparmor_parser >= 3.1 (Home Assistant OS ships 3.1.7): 3.0.x expands
+#   the remount rule into bind mounts from any source and read-only mounts of
+#   any filesystem under /media/datadisk.
+# - umount is not allowed (docker-default allows it): sleepwalk's mounts go
+#   away with their namespace.
+# - Peers: the Supervisor renames this profile to <repository>_hermes_agent,
+#   hence *_hermes_agent; dockerd on Home Assistant OS is unconfined, which
+#   the peer=unconfined rule covers.
 profile hermes_agent flags=(attach_disconnected,mediate_deleted) {
   #include <abstractions/base>
 
   network,
   # Disallow obsolete socket families removed from the Linux kernel.
+  # AF_DECnet has no AppArmor family name, so it cannot be denied here.
   deny network ax25,
   deny network ipx,
   deny network appletalk,
@@ -26,9 +45,6 @@ profile hermes_agent flags=(attach_disconnected,mediate_deleted) {
   capability,
   file,
 
-  mount -> /mnt/**,
-  umount /mnt/**,
-
   deny @{PROC}/* w,   # deny write for all files directly in /proc (not in a subdir)
   # deny write to files not in /proc/<number>/** or /proc/sys/**
   deny @{PROC}/{[^1-9/],[^1-9/][^0-9/],[^1-9s/][^0-9y/][^0-9s/],[^1-9/][^0-9/][^0-9/][^0-9/]*}/** w,
@@ -36,6 +52,13 @@ profile hermes_agent flags=(attach_disconnected,mediate_deleted) {
   deny @{PROC}/sys/kernel/{?,??,[^s][^h][^m]**} w,  # deny everything except shm* in /proc/sys/kernel/
   deny @{PROC}/sysrq-trigger rwklx,
   deny @{PROC}/kcore rwklx,
+
+  # sleepwalk: the per-command overlay at overlay_mount (mount -t overlay overlay ...).
+  mount fstype=overlay overlay -> /mnt/sleepwalk/**,
+  # sleepwalk: bind mirror_dir onto itself (mount -o bind), then make that bind
+  # read-only (mount -o bind,remount,ro, which repeats the mount's own flags).
+  mount options=(bind) /media/datadisk/** -> /media/datadisk/**,
+  mount options=(ro, remount, bind) options in (nosuid, nodev, noexec, noatime, nodiratime, relatime, strictatime) -> /media/datadisk/**,
 
   deny /sys/[^f]*/** wklx,
   deny /sys/f[^s]*/** wklx,
@@ -46,10 +69,21 @@ profile hermes_agent flags=(attach_disconnected,mediate_deleted) {
   deny /sys/devices/virtual/powercap/** rwklx,
   deny /sys/kernel/security/** rwklx,
 
-  # The Supervisor renames this profile to <repository>_hermes_agent.
+  # Host (privileged) processes, including dockerd, may send signals to container processes.
   signal (receive) peer=unconfined,
+  # runc may send signals to container processes (for "docker stop").
   signal (receive) peer=runc,
+  # crun may send signals to container processes (for "docker stop").
   signal (receive) peer=crun,
+  # Container processes may send signals amongst themselves.
   signal (send,receive) peer=*_hermes_agent,
+  # With kernel.apparmor_restrict_unprivileged_unconfined=1, an unprivileged
+  # profile change is converted to stacking, producing a stacked label such
+  # as "<name>//&unconfined".
+  # Allow signals to peers with this stacked label as well.
+  signal (send,receive) peer="*_hermes_agent//&unconfined",
+  # allow processes within the container to trace each other, provided all other LSM and yama settings allow it.
   ptrace (trace,tracedby,read,readby) peer=*_hermes_agent,
+  # Same stacked-label peer as the signal rule above.
+  ptrace (trace,tracedby,read,readby) peer="*_hermes_agent//&unconfined",
 }

@@ -4,15 +4,18 @@ All notable changes to the Hermes Agent Home Assistant add-on are documented her
 
 The format follows the spirit of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions match the add-on `version` in `config.yaml`.
 
-## [1.3.17] - 2026-12-14
+## [1.3.17-sleepwalk1] - 2026-12-14
 
-### Added
-- Opt-in `localdisks` option: a list of block-device partitions (`device(subsystem=block)`), mounted `nosuid,noexec,relatime` at `/mnt/<last part of the path>` on each start, e.g. `/dev/disk/by-label/DATA` at `/mnt/DATA`; adapted from alexbelgium's `localdisks`. Empty by default, which mounts nothing. The Supervisor grants device access only to the selected partitions and never to the system disk; a selected partition that is not attached stops the add-on from starting, one that fails to mount is logged and skipped. The add-on now requests `SYS_ADMIN` and ships an AppArmor profile: Docker's `docker-default`, with `deny mount` and `umount` replaced by mounting and unmounting under `/mnt` only, so the add-on may mount filesystems there (e.g. local disks or overlays) and nowhere else. Addresses #41.
+Private build for the hermes-sleepwalk plugin; not for upstream.
+
+### Changed
+- Replaces the `localdisks` option of 1.3.17 (never released): Home Assistant's native *Local disk* storage mounts the data disk at `/media/datadisk`, which the add-on already maps. The option, `local-mounts.sh` and its `run.sh` hook are gone.
+- Keeps `SYS_ADMIN`. `apparmor.txt` is now moby's current docker-default (`abi <abi/3.0>`, stacked-peer signal and ptrace rules) with mounting still denied except what sleepwalk needs: `mount fstype=overlay overlay -> /mnt/sleepwalk/**`, `mount options=(bind) /media/datadisk/** -> /media/datadisk/**` and the read-only bind remount `options=(ro, remount, bind)` (plus the mount's own nosuid/nodev/noexec/atime flags, which `mount` repeats) on `/media/datadisk/**`. The 1.3.17 rule `mount -> /mnt/**` allowed a fresh procfs under `/mnt`, bypassing docker-default's `/proc/sys` write denies. umount is no longer allowed.
 
 ### Verification
-- `local-mounts.sh` in the `amd64-base-debian:bookworm` base image, started with `SYS_ADMIN`, the host `/dev` bound read-only (as the Supervisor does) and a device-cgroup rule for one loop-backed ext4 image: `/dev/disk/by-label/<label>` and `/dev/loopN` mounted at `/mnt/<label>` and `/mnt/loopN` as `rw,nosuid,noexec,relatime`, an executable file on it was refused, and a non-existent path was logged as an error while the script continued. Without the device-cgroup rule the mount fails with "permission denied" and is logged. With `localdisks` empty or absent nothing is mounted. The full add-on image and the Supervisor's device option handling were not tested.
-- `apparmor.txt` compiles with `apparmor_parser -Q -K` 3.0.8 (Debian bookworm) and 4.1.0 (Debian trixie). It was not loaded into a kernel: no AppArmor host or Home Assistant Supervisor test was performed.
-- `shellcheck` reports nothing for `local-mounts.sh` and no new findings for `run.sh`; `bash -n`, `config.yaml` and `translations/en.yaml` parse and `git diff --check` passed. `python3 -m unittest discover -s tests`: 292 tests, 10 skipped, 1 failure, the same as `main` on this machine (the timing-dependent parent-death check).
+- `apparmor_parser -Q -K --kernel-features` (parser test suite's `features.all`) with `-D rule-exprs`: 3.1.7 (Alpine, the version Home Assistant OS ships) and 4.1.0 (Debian trixie) produce exactly the overlay, bind and ro bind-remount rules above, nothing else for mount. 3.0.8 (Debian bookworm) compiles it but expands the remount rule into any-source bind and any-filesystem read-only mounts under `/media/datadisk`, so the profile needs parser 3.1 or later.
+- `python3 -m unittest discover -s tests`: 292 tests, 10 skipped, 1 failure, the same timing-dependent parent-death check that fails on `main` on this machine. The version test now also accepts a `-suffix` for private builds.
+- The `mount` calls sleepwalk makes, traced with strace in the `amd64-base-debian:bookworm` base image (util-linux 2.38.1, classic `mount(2)`): overlay `(overlay, /mnt/sleepwalk/code, overlay, 0)`, bind `MS_BIND`, remount `MS_RDONLY|MS_REMOUNT|MS_BIND|MS_RELATIME`; all match the rules. The profile was not loaded into a kernel (no AppArmor host); the add-on image was not built.
 
 ## [1.3.16] - 2026-12-08
 

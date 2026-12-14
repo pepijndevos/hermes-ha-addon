@@ -820,7 +820,7 @@ class PublicationMetadataTests(unittest.TestCase):
         match = re.search(r'^version:\s*["\']?([^"\'\s]+)', config, re.MULTILINE)
         self.assertIsNotNone(match)
         version = match.group(1) if match else ""
-        self.assertRegex(version, r"^\d+\.\d+\.\d+$")
+        self.assertRegex(version, r"^\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$")  # -suffix: private builds
         self.assertIn(f"## [{version}]", CHANGELOG.read_text())
 
     def test_translation_describes_api_password_policy(self):

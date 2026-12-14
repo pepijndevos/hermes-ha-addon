@@ -68,12 +68,6 @@ configuration:
       When the API server is enabled, surrounding whitespace is ignored and the remaining value must
       contain at least 16 printable ASCII characters, cannot be a common placeholder, and cannot
       contain a single-quote or backslash character or dotenv interpolation syntax.
-  localdisks:
-    name: Local Disks
-    description: >-
-      Partitions of local disks to mount at /mnt, named after the last part of
-      their path: /dev/disk/by-label/DATA is mounted at /mnt/DATA, without exec
-      or setuid. The add-on does not start while a listed partition is missing.
   env_vars:
     name: Hermes .env Variables
     description: >-
