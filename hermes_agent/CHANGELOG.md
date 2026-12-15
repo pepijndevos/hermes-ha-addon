@@ -4,7 +4,7 @@ All notable changes to the Hermes Agent Home Assistant add-on are documented her
 
 The format follows the spirit of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions match the add-on `version` in `config.yaml`.
 
-## [1.3.17-sleepwalk2] - 2026-12-15
+## [1.3.17-sleepwalk3] - 2026-12-15
 
 Private build: 1.3.17-sleepwalk1 plus the IPv6 listener fix (pepijndevos/hermes-ha-addon fix/ipv6-listeners).
 
