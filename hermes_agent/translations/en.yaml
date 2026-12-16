@@ -100,7 +100,7 @@ configuration:
   user_home:
     name: User Home Directory
     description: >-
-      Persistent home for the shell and Hermes file tools (e.g. "/home/pepijn").
+      Persistent home for the shell and Hermes file tools (e.g. "/home/me").
       /config/home is bind-mounted onto it at start, HOME is set to it, and root's
       password home dir is updated so SSH keeps known_hosts there. Add-on data stays
       in /config. Empty keeps the legacy HOME=/config. Must not be /home/linuxbrew.

@@ -49,7 +49,8 @@ if ! {
         echo "$p" > /sys/fs/cgroup/init/cgroup.procs 2>/dev/null || true
     done &&
     echo +memory > /sys/fs/cgroup/cgroup.subtree_control &&
-    mkdir -p /sys/fs/cgroup/sleepwalk
+    mkdir -p /sys/fs/cgroup/sleepwalk &&
+    echo +memory > /sys/fs/cgroup/sleepwalk/cgroup.subtree_control
 }; then
     echo "[run] WARNING: sleepwalk cgroup setup failed; per-command memory limits unavailable" >&2
 fi

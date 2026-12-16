@@ -51,6 +51,7 @@ Add-on-level options are configured in the Home Assistant UI (Settings > Apps > 
 | `profiles`            | `[]`                                               | Multi-profile mode: list of profile directories run concurrently. First entry is the primary |
 | `profiles_base`       | `.hermes/profiles`                                 | Default parent dir for non-dotted profile names. Entries starting with `.` are taken as-is (legacy `.hermes` keeps working). Set to empty to disable the prefix |
 | `profile_env_vars`    | `[]`                                               | Per-profile `.env` overrides: each entry is `{profile, name, value}` where `profile` matches a directory in `profiles` |
+| `user_home`           |                                                    | Persistent home dir for the shell and Hermes file tools; `/config/home` is bind-mounted onto it (e.g. `/home/me`), empty keeps the legacy `HOME=/config` |
 
 API keys can be configured in two places: `env_vars` above (convenient, via Home Assistant UI) or each profile's `.env` directly (full list, via terminal or `hermes setup`). Environment names must be standard shell-variable identifiers, and configured values must not contain CR or LF. Non-empty top-level `env_vars` are written to every profile's `.env` on each start, overriding existing entries. Each `profile_env_vars.profile` must exactly match an entry in `profiles`; matching entries layer on top of the shared set.
 
