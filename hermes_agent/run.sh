@@ -33,6 +33,46 @@ ENABLE_TERMINAL=$(opt_bool enable_terminal)
 ENABLE_API=$(opt_bool enable_api)
 ENABLE_DESKTOP_BACKEND=$(opt_bool enable_desktop_backend)
 ENABLE_WEBAPP=$(opt_bool enable_webapp)
+USER_HOME=$(opt user_home)
+
+# ── sleepwalk cgroup: writable memory cgroup for per-command limits ──
+# /sys/fs/cgroup is a read-only cgroup2 mount; the sleepwalk plugin needs a
+# writable /sys/fs/cgroup/sleepwalk with the memory controller enabled for its
+# children so every Pi command can set memory.max=500M and memory.swap.max=0.
+# This run.sh is pid 1, so do this before any service spawns. Best-effort and
+# idempotent: warn and continue on failure (the plugin reports the missing
+# cgroup itself).
+if ! {
+    mount -o remount,rw /sys/fs/cgroup &&
+    mkdir -p /sys/fs/cgroup/init &&
+    for p in $(cat /sys/fs/cgroup/cgroup.procs); do
+        echo "$p" > /sys/fs/cgroup/init/cgroup.procs 2>/dev/null || true
+    done &&
+    echo +memory > /sys/fs/cgroup/cgroup.subtree_control &&
+    mkdir -p /sys/fs/cgroup/sleepwalk
+}; then
+    echo "[run] WARNING: sleepwalk cgroup setup failed; per-command memory limits unavailable" >&2
+fi
+
+# ── Coherent paths: separate add-on storage from the shell home ──────
+# ADDON_CONFIG_DIR keeps add-on infrastructure (brew, node, go, certs, the
+# Hermes checkout, profile homes) in /config. HOME can then point at a
+# persistent /home/<user> bind-mounted from /config/home, so Hermes file tools
+# and terminals see the same paths the desktop uses.
+ADDON_CONFIG_DIR=/config
+if [ -n "$USER_HOME" ]; then
+    case "$USER_HOME" in
+        /home/linuxbrew)
+            echo "[run] FATAL: user_home must not be /home/linuxbrew (reserved for the linuxbrew user)" >&2
+            exit 1
+            ;;
+    esac
+    mkdir -p /config/home "$USER_HOME"
+    mountpoint -q "$USER_HOME" || mount --bind /config/home "$USER_HOME"
+    # OpenSSH reads /etc/passwd pw_dir, not $HOME; keep known_hosts persistent.
+    sed -i "/^root:/s|^root:\([^:]*:[^:]*:[^:]*:[^:]*:\)[^:]*:|root:\1$USER_HOME:|" /etc/passwd
+    export HOME="$USER_HOME"
+fi
 
 # Validate and normalize the API credential before nginx, installation, or any
 # Hermes service can start. The disabled API preserves existing password behavior.
@@ -163,10 +203,10 @@ for i in "${!PROFILE_DIRS[@]}"; do
 done
 
 # ── Section 3b: System paths ─────────────────────────────────────────
-BREW_DIR="$HOME/.linuxbrew"
-NODE_DIR="$HOME/.npm-global"
-GO_DIR="$HOME/.go"
-CERTS_DIR="$HOME/.certs"
+BREW_DIR="$ADDON_CONFIG_DIR/.linuxbrew"
+NODE_DIR="$ADDON_CONFIG_DIR/.npm-global"
+GO_DIR="$ADDON_CONFIG_DIR/.go"
+CERTS_DIR="$ADDON_CONFIG_DIR/.certs"
 INGRESS_PORT=49169
 HTTP_PORT=8080
 HTTPS_PORT=8443
@@ -258,12 +298,12 @@ BASE_PATH="$PATH"
 
 # ── Section 4: Shell environment ─────────────────────────────────────
 # ~/.bashrc: persistent, create-if-missing (user-editable)
-if [ ! -f /config/.bashrc ]; then
-    cat > /config/.bashrc << 'BASHRC'
+if [ ! -f "$HOME/.bashrc" ]; then
+    cat > "$HOME/.bashrc" << 'BASHRC'
 # Source Hermes API keys (.env first, then profile overrides)
-[ -f "${HERMES_HOME:=$HOME/.hermes}/.env" ] && set -a && . "$HERMES_HOME/.env" && set +a
+[ -f "${HERMES_HOME:=/config/.hermes}/.env" ] && set -a && . "$HERMES_HOME/.env" && set +a
 # Source Hermes environment (paths, variables, tokens — overrides .env)
-[ -f ~/.hermes_profile ] && . ~/.hermes_profile
+[ -f /config/.hermes_profile ] && . /config/.hermes_profile
 
 # If not running interactively, stop here
 case $- in
@@ -329,8 +369,8 @@ fi
 # ~/.profile: persistent, create-if-missing (user-editable)
 # Hermes autostart is handled by /usr/local/bin/start-hermes (via ttyd),
 # not .profile, to avoid recursion when Hermes spawns login subshells.
-if [ ! -f /config/.profile ]; then
-    cat > /config/.profile << 'PROFILE'
+if [ ! -f "$HOME/.profile" ]; then
+    cat > "$HOME/.profile" << 'PROFILE'
 # Source .bashrc for paths and aliases
 [ -f ~/.bashrc ] && . ~/.bashrc
 PROFILE
@@ -342,9 +382,9 @@ fi
 # directories (see https://hermes-agent.nousresearch.com/docs/user-guide/profiles).
 # We therefore install one shared clone + venv and point each profile's
 # HERMES_HOME at its own data directory at gateway start time.
-SRC_DIR="$HOME/.hermes/hermes-agent"
+SRC_DIR="$ADDON_CONFIG_DIR/.hermes/hermes-agent"
 VENV_DIR="$SRC_DIR/venv"
-MARKER_FILE="$HOME/.hermes_install"
+MARKER_FILE="$ADDON_CONFIG_DIR/.hermes_install"
 
 compute_marker() {
     local ref="${GIT_REF:-$(cd "$SRC_DIR" 2>/dev/null && git rev-parse --abbrev-ref HEAD 2>/dev/null || echo unknown)}"
@@ -752,8 +792,8 @@ for i in "${!PROFILE_DIRS[@]}"; do
 done
 
 # tmux config (persistent, user-editable, single-instance)
-if [ ! -f /config/.tmux.conf ]; then
-    cat > /config/.tmux.conf << 'TMUX'
+if [ ! -f "$HOME/.tmux.conf" ]; then
+    cat > "$HOME/.tmux.conf" << 'TMUX'
 set -g default-terminal "tmux-256color"
 set -g history-limit 100000
 set -g mouse on
@@ -789,7 +829,7 @@ else
     rm -f /etc/nginx/.htpasswd
 fi
 
-# ~/.hermes_profile: regenerated every start (shared, defaults to primary).
+# /config/.hermes_profile: regenerated every start (shared, defaults to primary).
 # HERMES_HOME is set only if unset, so ttyd subprocesses that pre-set it
 # (per-profile sessions) keep their own profile.
 cat > /config/.hermes_profile << ENVSH

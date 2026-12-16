@@ -27,7 +27,7 @@ BASH = "/bin/bash" if sys.platform == "darwin" and os.path.exists("/bin/bash") e
 
 # ── A. resolve_profiles ──────────────────────────────────────────────
 
-def _run_resolve(options_json, *, legacy_hermes_home="", home_base=None, profiles_base=None, existing_dirs=None):
+def _run_resolve(options_json, *, legacy_hermes_home="", home_base=None, profiles_base=None, existing_dirs=None, addon_config_dir=None):
     """Run resolve_profiles, return either {'rows': [...]} or {'error': '...'}.
 
     profiles_base: None → inherit profile-init default (`.hermes/profiles`).
@@ -47,12 +47,18 @@ def _run_resolve(options_json, *, legacy_hermes_home="", home_base=None, profile
             if profiles_base is not None
             else ""
         )
+        export_addon_config_dir = (
+            f"export ADDON_CONFIG_DIR={shlex.quote(addon_config_dir)}"
+            if addon_config_dir is not None
+            else ""
+        )
         script = textwrap.dedent(f"""
             set -euo pipefail
             export HOME={shlex.quote(str(home_base))}
             export OPTIONS_FILE={shlex.quote(str(options_path))}
             export HERMES_HOME_DIR={shlex.quote(legacy_hermes_home)}
             {export_profiles_base}
+            {export_addon_config_dir}
             source {shlex.quote(str(PROFILE_INIT_LIB))}
             resolve_profiles
             for i in "${{!PROFILE_DIRS[@]}}"; do
@@ -200,6 +206,16 @@ class ProfileResolutionTests(unittest.TestCase):
         self.assertEqual(rows[1]["home"], f"{home}/.hermes/profiles/amy")
         self.assertEqual(rows[0]["marker"], f"{home}/.hermes_install_hermes")
         self.assertEqual(rows[1]["marker"], f"{home}/.hermes_install_amy")
+
+    def test_addon_config_dir_separates_profile_paths_from_home(self):
+        # ADDON_CONFIG_DIR (run.sh sets it to /config) anchors profile homes and
+        # markers there, independent of HOME (which may be a bound /home/<user>).
+        res = _run_resolve({"profiles": [".hermes", "amy"]}, addon_config_dir="/config")
+        rows = res["rows"]
+        self.assertEqual(rows[0]["home"], "/config/.hermes")
+        self.assertEqual(rows[1]["home"], "/config/.hermes/profiles/amy")
+        self.assertEqual(rows[0]["marker"], "/config/.hermes_install_hermes")
+        self.assertEqual(rows[1]["marker"], "/config/.hermes_install_amy")
 
 
 # ── B. apply_env_vars_for_profile ────────────────────────────────────

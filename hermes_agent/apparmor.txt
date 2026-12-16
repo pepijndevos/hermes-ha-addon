@@ -7,12 +7,15 @@ abi <abi/3.0>,
 #
 # Docker's docker-default (github.com/moby/profiles apparmor/template.go at
 # 12c743685a394c11a40bfbe220dd6db0b9ef121b) with these changes:
-# - Mounts stay denied except the three sleepwalk needs (an explicit
+# - Mounts stay denied except what sleepwalk needs (an explicit
 #   `deny mount` would override them, so mount is left to the implicit deny):
-#   an overlay onto overlay_mount under /mnt/sleepwalk, and a read-only bind of
-#   mirror_dir onto itself under /media/datadisk (HA's native local disk).
+#   a bind of /config/home onto /home/<user> at container start, an overlay
+#   onto desktop_path (/home/<user>/code) per command, a read-only bind of
+#   mirror_dir onto itself under /media/datadisk (HA's native local disk), and
+#   a read-write remount of /sys/fs/cgroup so the cgroup2 tree can host the
+#   plugin's per-command memory cgroups.
 #   No other filesystem types (proc, sysfs, tmpfs, ...), no bind sources or
-#   targets outside /media/datadisk, no moves and no propagation changes.
+#   targets outside those paths, no moves and no propagation changes.
 #   Needs apparmor_parser >= 3.1 (Home Assistant OS ships 3.1.7): 3.0.x expands
 #   the remount rule into bind mounts from any source and read-only mounts of
 #   any filesystem under /media/datadisk.
@@ -53,12 +56,19 @@ profile hermes_agent flags=(attach_disconnected,mediate_deleted) {
   deny @{PROC}/sysrq-trigger rwklx,
   deny @{PROC}/kcore rwklx,
 
-  # sleepwalk: the per-command overlay at overlay_mount (mount -t overlay overlay ...).
-  mount fstype=overlay overlay -> /mnt/sleepwalk/**,
+  # sleepwalk: persistent user home bind-mounted once at container start
+  # (mount --bind /config/home /home/<user>).
+  mount options=(bind) /config/home/ -> /home/*/,
+  # sleepwalk: the per-command overlay directly on desktop_path (e.g. /home/<user>/code).
+  mount fstype=overlay overlay -> /home/*/**,
   # sleepwalk: bind mirror_dir onto itself (mount -o bind), then make that bind
   # read-only (mount -o bind,remount,ro, which repeats the mount's own flags).
   mount options=(bind) /media/datadisk/** -> /media/datadisk/**,
   mount options=(ro, remount, bind) options in (nosuid, nodev, noexec, noatime, nodiratime, relatime, strictatime) -> /media/datadisk/**,
+  # cgroup: remount the read-only cgroup2 mount rw so run.sh (pid 1) can create
+  # /sys/fs/cgroup/sleepwalk with the memory controller for the plugin's
+  # per-command memory cgroups (memory.max / memory.swap.max).
+  mount options=(remount) options in (nosuid, nodev, noexec, noatime, nodiratime, relatime, strictatime) -> /sys/fs/cgroup/,
 
   deny /sys/[^f]*/** wklx,
   deny /sys/f[^s]*/** wklx,

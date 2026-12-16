@@ -8,12 +8,12 @@
 #   OPTIONS_FILE          path to HA add-on options.json
 #   HERMES_HOME_DIR       legacy single-profile fallback (string, may be empty)
 #   PROFILES_BASE         default-base for bare profile names (default ".hermes/profiles")
-#   HOME                  user home (per-profile homes are $HOME/<effective_dir>)
+#   ADDON_CONFIG_DIR      add-on storage root for profile homes/markers (default $HOME)
 #
 # Populates arrays in the caller's scope:
 #   PROFILE_DIRS[]        raw "home" string per profile
 #   PROFILE_NAMES[]       sanitized identifier per profile (alnum + _)
-#   PROFILE_HOMES[]       $HOME/<dir>
+#   PROFILE_HOMES[]       $ADDON_CONFIG_DIR/<dir>
 #   PROFILE_PATH_PREFIX[] "" for primary, "/profile/<name>" otherwise
 #   PROFILE_MARKER[]      install-marker file per profile
 #   API_PORTS[]           per-profile gateway API server port
@@ -63,6 +63,7 @@ _resolve_profile_dir() {
 
 # Read the profiles list (or legacy hermes_home) and populate all PROFILE_* + port arrays.
 resolve_profiles() {
+  ADDON_CONFIG_DIR="${ADDON_CONFIG_DIR:-$HOME}"
   PROFILE_DIRS=()
   local _line
   local profiles_from_list=true
@@ -88,7 +89,7 @@ resolve_profiles() {
       case "$dir" in
         .*) ;;
         *)
-          if [ -n "$base" ] && [ -d "$HOME/$dir" ] && [ ! -e "$HOME/$effective_dir" ]; then
+          if [ -n "$base" ] && [ -d "$ADDON_CONFIG_DIR/$dir" ] && [ ! -e "$ADDON_CONFIG_DIR/$effective_dir" ]; then
             echo "[profile-init] WARNING: using existing legacy profile directory '$dir' instead of '$effective_dir'; migrate the profile data or set profiles_base to empty to keep flat paths intentionally" >&2
             effective_dir="$dir"
           fi
@@ -109,13 +110,13 @@ resolve_profiles() {
       fi
     done
     PROFILE_NAMES[i]="$name"
-    PROFILE_HOMES[i]="$HOME/$effective_dir"
+    PROFILE_HOMES[i]="$ADDON_CONFIG_DIR/$effective_dir"
     if [ "$i" -eq 0 ]; then
       PROFILE_PATH_PREFIX[i]=""
     else
       PROFILE_PATH_PREFIX[i]="/profile/$name"
     fi
-    PROFILE_MARKER[i]="$HOME/.hermes_install_${name}"
+    PROFILE_MARKER[i]="$ADDON_CONFIG_DIR/.hermes_install_${name}"
   done
 
   API_PORTS=()

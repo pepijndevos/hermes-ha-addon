@@ -4,6 +4,22 @@ All notable changes to the Hermes Agent Home Assistant add-on are documented her
 
 The format follows the spirit of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions match the add-on `version` in `config.yaml`.
 
+## [1.3.17-sleepwalk4] - 2026-12-16
+
+Private build: 1.3.17-sleepwalk3 plus coherent paths and the sleepwalk cgroup (the add-on side of hermes-sleepwalk `docs/coherent-paths.md` §2.2–2.3).
+
+### Added
+- Optional `user_home` option (e.g. `/home/pepijn`; empty keeps the legacy `HOME=/config`). When set, `run.sh` bind-mounts `/config/home` onto it, points root's passwd home dir at it (ssh reads `pw_dir`, not `$HOME`) and exports `HOME`, so the shell and Hermes file tools see the same paths the desktop uses. Add-on storage stays in `/config` through `ADDON_CONFIG_DIR` (brew, node, go, certs, the Hermes checkout, install markers, profile homes and markers); `HERMES_HOME` stays `/config/.hermes`. Shell dotfiles (`.bashrc`, `.profile`, `.tmux.conf`) now follow `$HOME`, with `.bashrc` defaulting `HERMES_HOME` to `/config/.hermes` and sourcing `/config/.hermes_profile`; `/config/.hermes_profile` stays in `/config` so `HASS_TOKEN` stays out of `~`. `/home/linuxbrew` is rejected.
+- Writable `sleepwalk` cgroup for per-command memory limits: at every start `run.sh` (pid 1, before any service spawns) remounts `/sys/fs/cgroup` read-write, moves all processes into `/sys/fs/cgroup/init`, enables `+memory` in `subtree_control` and creates `/sys/fs/cgroup/sleepwalk`, so the plugin can give each Pi command `memory.max=500M` and `memory.swap.max=0`. Best-effort and idempotent across restarts; on failure it prints one warning and continues (the plugin reports the missing cgroup itself).
+
+### Changed
+- AppArmor mount rules: added `mount options=(bind) /config/home/ -> /home/*/` for the start-time home bind; the per-command overlay target moved from `/mnt/sleepwalk/**` to `/home/*/**` (the plugin mounts the overlay directly on `/home/<user>/code`); added the read-write remount `mount options=(remount) options in (nosuid, nodev, noexec, noatime, nodiratime, relatime, strictatime) -> /sys/fs/cgroup/`. The `/media/datadisk` bind and ro-remount rules are unchanged, and `umount` stays denied.
+
+### Verification
+- Compile-checked on the HAOS host with `apparmor_parser` 3.1.7 (`apparmor_parser -Q -K -D rule-exprs`; profile not loaded): every rule compiles. The home bind compiles to `\x07/home/[^/\x00][^/\x00]*/\x00/config/home/\x00...\x0d` (MS_BIND required, source pinned to `/config/home/`); the cgroup remount requires MS_REMOUNT and allows nosuid/nodev/noexec/noatime/nodiratime/relatime/strictatime, which covers `mount -o remount,rw /sys/fs/cgroup` — strace shows the kernel call carries `MS_NOSUID|MS_NODEV|MS_NOEXEC|MS_REMOUNT|MS_RELATIME` (no MS_RDONLY), repeating the mount's own flags.
+- The cgroup block ran twice in a throwaway container from this image on the Pi (AppArmor unconfined): both runs succeeded, `subtree_control` shows `memory`, `/sys/fs/cgroup/init` and `/sys/fs/cgroup/sleepwalk` exist. The `user_home` block was exercised the same way: `mountpoint` sees the bind, the passwd rewrite is idempotent and keeps the shell field, and `/home/linuxbrew` is rejected.
+- `/usr/bin/python3 -m unittest discover -s tests`: 292 tests, 14 skipped; the remaining failure and error are the pre-existing ones on this machine (the timing-dependent parent-death check and the dashboard lifecycle-guard import). `bash -n` passes for `run.sh` and `profile-init.sh`.
+
 ## [1.3.17-sleepwalk3] - 2026-12-15
 
 Private build: 1.3.17-sleepwalk1 plus the IPv6 listener fix (pepijndevos/hermes-ha-addon fix/ipv6-listeners).
